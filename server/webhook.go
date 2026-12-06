@@ -31,6 +31,33 @@ var (
 	})
 )
 
+func extractWebhookAssignees(issue *github.Issue) []string {
+	if issue == nil {
+		return nil
+	}
+	var assignees []string
+	for _, a := range issue.Assignees {
+		assignees = appendUnique(assignees, a.GetLogin())
+	}
+	if len(assignees) == 0 && issue.Assignee != nil {
+		assignees = appendUnique(assignees, issue.Assignee.GetLogin())
+	}
+	return assignees
+}
+
+func removeAssignee(assignees []string, target string) []string {
+	if target == "" {
+		return assignees
+	}
+	var filtered []string
+	for _, a := range assignees {
+		if a != target {
+			filtered = append(filtered, a)
+		}
+	}
+	return filtered
+}
+
 func (s *Server) githubwebhook(w http.ResponseWriter, r *http.Request) {
 	webhooks.Inc()
 	payload, err := github.ValidatePayload(r, nil)
@@ -72,12 +99,34 @@ func (s *Server) githubwebhook(w http.ResponseWriter, r *http.Request) {
 				Title:      event.Issue.GetTitle(),
 				State:      pb.IssueState_ISSUE_STATE_OPEN,
 				OpenedDate: time.Now().Unix(),
+				Assignees:  extractWebhookAssignees(event.Issue),
 			})
 			s.metrics()
 		} else if action == "labeled" {
 			for _, issue := range s.issues {
 				if issue.GetRepo() == repo && issue.GetUser() == event.Repo.Owner.GetLogin() && issue.GetId() == int64(event.Issue.GetNumber()) {
 					issue.Labels = append(issue.Labels, event.Label.GetName())
+				}
+			}
+		} else if action == "assigned" {
+			assignees := extractWebhookAssignees(event.Issue)
+			for _, issue := range s.issues {
+				if issue.GetRepo() == repo && issue.GetUser() == event.Repo.Owner.GetLogin() && issue.GetId() == int64(event.Issue.GetNumber()) {
+					if len(assignees) > 0 {
+						issue.Assignees = assignees
+					} else {
+						issue.Assignees = appendUnique(issue.Assignees, event.GetAssignee().GetLogin())
+					}
+				}
+			}
+		} else if action == "unassigned" {
+			for _, issue := range s.issues {
+				if issue.GetRepo() == repo && issue.GetUser() == event.Repo.Owner.GetLogin() && issue.GetId() == int64(event.Issue.GetNumber()) {
+					if event.Issue != nil {
+						issue.Assignees = extractWebhookAssignees(event.Issue)
+					} else {
+						issue.Assignees = removeAssignee(issue.Assignees, event.GetAssignee().GetLogin())
+					}
 				}
 			}
 		}

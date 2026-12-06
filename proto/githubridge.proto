@@ -14,6 +14,7 @@ message GithubIssue {
     repeated string labels = 7;
 
     repeated GithubIssue sub_issues = 8;
+    repeated string assignees = 9;
 }
 
 enum IssueState {
@@ -27,6 +28,7 @@ message CreateIssueRequest {
     string repo = 2;
     string title = 3;
     string body = 4;
+    repeated string assignees = 5;
 }
 
 message CreateIssueResponse {
@@ -58,6 +60,7 @@ message GetIssueResponse {
     repeated string labels = 3;
     repeated GithubIssue sub_issues = 4;
     string title = 5;
+    repeated string assignees = 6;
 }
 
 message CloseIssueRequest {
@@ -120,6 +123,15 @@ message DeleteLabelRequest {
 }
 
 message DeleteLabelResponse {}
+
+message AddAssigneeRequest {
+    string user = 1;
+    string repo = 2;
+    int32 id = 3;
+    string assignee = 4;
+}
+
+message AddAssigneeResponse {}
 
 
 message Version {
@@ -211,6 +223,7 @@ message SetTagResponse {}
 service GithubridgeService {
     rpc AddLabel(AddLabelRequest) returns (AddLabelResponse);
     rpc DeleteLabel(DeleteLabelRequest) returns (DeleteLabelResponse);
+    rpc AddAssignee(AddAssigneeRequest) returns (AddAssigneeResponse);
     rpc CreateIssue(CreateIssueRequest) returns (CreateIssueResponse);
     rpc GetIssue(GetIssueRequest) returns (GetIssueResponse);
     rpc GetIssues(GetIssuesRequest) returns (GetIssuesResponse);

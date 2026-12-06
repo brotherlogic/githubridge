@@ -18,6 +18,7 @@ type GithubridgeClient interface {
 	GetIssues(ctx context.Context, req *pb.GetIssuesRequest) (*pb.GetIssuesResponse, error)
 	AddLabel(ctx context.Context, req *pb.AddLabelRequest) (*pb.AddLabelResponse, error)
 	DeleteLabel(ctx context.Context, req *pb.DeleteLabelRequest) (*pb.DeleteLabelResponse, error)
+	AddAssignee(ctx context.Context, req *pb.AddAssigneeRequest) (*pb.AddAssigneeResponse, error)
 	GetComments(ctx context.Context, req *pb.GetCommentsRequest) (*pb.GetCommentsResponse, error)
 	GetRepos(ctx context.Context, req *pb.GetReposRequest) (*pb.GetReposResponse, error)
 	GetRepo(ctx context.Context, req *pb.GetRepoRequest) (*pb.GetRepoResponse, error)
@@ -51,6 +52,11 @@ func getClientInternal(pass string, address string) (GithubridgeClient, error) {
 func (c *rClient) AddLabel(ctx context.Context, req *pb.AddLabelRequest) (*pb.AddLabelResponse, error) {
 	nctx := metadata.AppendToOutgoingContext(context.Background(), "auth-token", string(c.passkey))
 	return c.gClient.AddLabel(nctx, req)
+}
+
+func (c *rClient) AddAssignee(ctx context.Context, req *pb.AddAssigneeRequest) (*pb.AddAssigneeResponse, error) {
+	nctx := metadata.AppendToOutgoingContext(context.Background(), "auth-token", string(c.passkey))
+	return c.gClient.AddAssignee(nctx, req)
 }
 
 func (c *rClient) CreateIssue(ctx context.Context, req *pb.CreateIssueRequest) (*pb.CreateIssueResponse, error) {
