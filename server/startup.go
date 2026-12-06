@@ -61,6 +61,7 @@ func convertIssue(issue *github.Issue, repo string) *pb.GithubIssue {
 		OpenedDate: issue.GetCreatedAt().Unix(),
 		State:      issueState,
 		Labels:     labels,
+		Assignees:  extractAssignees(issue),
 	}
 }
 

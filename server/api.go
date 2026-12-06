@@ -54,10 +54,16 @@ func (s *Server) CreateIssue(ctx context.Context, req *pb.CreateIssueRequest) (*
 		}
 	}
 
-	issue, resp, err := s.client.Issues.Create(ctx, req.GetUser(), req.GetRepo(), &github.IssueRequest{
+	issueReq := &github.IssueRequest{
 		Title: proto.String(req.GetTitle()),
 		Body:  proto.String(req.GetBody()),
-	})
+	}
+	if len(req.GetAssignees()) > 0 {
+		assignees := append([]string(nil), req.GetAssignees()...)
+		issueReq.Assignees = &assignees
+	}
+
+	issue, resp, err := s.client.Issues.Create(ctx, req.GetUser(), req.GetRepo(), issueReq)
 	processResponse(resp, "issues-create")
 	if err != nil {
 		creates.With(prometheus.Labels{"repo": req.GetRepo(), "code": fmt.Sprintf("%v", status.Code(err))}).Inc()
@@ -69,13 +75,19 @@ func (s *Server) CreateIssue(ctx context.Context, req *pb.CreateIssueRequest) (*
 		return nil, fmt.Errorf("Bad response code: %v", resp.StatusCode)
 	}
 
+	assignees := extractAssignees(issue)
+	if len(assignees) == 0 && len(req.GetAssignees()) > 0 {
+		assignees = append([]string(nil), req.GetAssignees()...)
+	}
+
 	// Add this issue to the exisitng list
 	s.issues = append(s.issues, &pb.GithubIssue{
-		Repo:  req.GetRepo(),
-		User:  req.GetUser(),
-		Id:    int64(issue.GetNumber()),
-		Title: req.GetTitle(),
-		State: pb.IssueState_ISSUE_STATE_OPEN,
+		Repo:      req.GetRepo(),
+		User:      req.GetUser(),
+		Id:        int64(issue.GetNumber()),
+		Title:     req.GetTitle(),
+		State:     pb.IssueState_ISSUE_STATE_OPEN,
+		Assignees: assignees,
 	})
 
 	return &pb.CreateIssueResponse{IssueId: (int64(issue.GetNumber()))}, nil
@@ -145,6 +157,7 @@ func (s *Server) GetIssue(ctx context.Context, req *pb.GetIssueRequest) (*pb.Get
 			State:     resp.GetState(),
 			Labels:    resp.GetLabels(),
 			SubIssues: resp.GetSubIssues(),
+			Assignees: resp.GetAssignees(),
 		})
 	}
 
@@ -154,6 +167,7 @@ func (s *Server) GetIssue(ctx context.Context, req *pb.GetIssueRequest) (*pb.Get
 		Labels:    labels,
 		SubIssues: subs,
 		Title:     issue.GetTitle(),
+		Assignees: extractAssignees(issue),
 	}, nil
 }
 
