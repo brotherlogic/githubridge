@@ -1,2 +1,6 @@
 githubridge
 githubridge_cli/githubridge_cli
+*~
+*#
+.antigravitycli
+.devcontainer/.env.auth
