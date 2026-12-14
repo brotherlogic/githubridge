@@ -45,14 +45,24 @@ func (s *Server) ServerInterceptor(ctx context.Context,
 func (s *Server) CreateIssue(ctx context.Context, req *pb.CreateIssueRequest) (*pb.CreateIssueResponse, error) {
 	defer s.metrics()
 
+	unlockCreate := s.lockCreateIssue(req.GetUser(), req.GetRepo(), req.GetTitle())
+	defer unlockCreate()
+
 	// Fail if an issue is open with that name
+	s.issuesMu.RLock()
 	log.Printf("Checking %v issues for dedup", len(s.issues))
 	for _, issue := range s.issues {
-		if issue.GetTitle() == req.GetTitle() && issue.GetState() == pb.IssueState_ISSUE_STATE_OPEN {
+		if issue.GetUser() == req.GetUser() &&
+			issue.GetRepo() == req.GetRepo() &&
+			issue.GetTitle() == req.GetTitle() &&
+			issue.GetState() == pb.IssueState_ISSUE_STATE_OPEN {
+			issueID := issue.GetId()
 			log.Printf("Returning error with issue: %v", issue)
-			return &pb.CreateIssueResponse{IssueId: issue.GetId(), AlreadyExistingIssue: true}, nil
+			s.issuesMu.RUnlock()
+			return &pb.CreateIssueResponse{IssueId: issueID, AlreadyExistingIssue: true}, nil
 		}
 	}
+	s.issuesMu.RUnlock()
 
 	issueReq := &github.IssueRequest{
 		Title: proto.String(req.GetTitle()),
@@ -81,6 +91,7 @@ func (s *Server) CreateIssue(ctx context.Context, req *pb.CreateIssueRequest) (*
 	}
 
 	// Add this issue to the exisitng list
+	s.issuesMu.Lock()
 	s.issues = append(s.issues, &pb.GithubIssue{
 		Repo:      req.GetRepo(),
 		User:      req.GetUser(),
@@ -89,6 +100,7 @@ func (s *Server) CreateIssue(ctx context.Context, req *pb.CreateIssueRequest) (*
 		State:     pb.IssueState_ISSUE_STATE_OPEN,
 		Assignees: assignees,
 	})
+	s.issuesMu.Unlock()
 
 	return &pb.CreateIssueResponse{IssueId: (int64(issue.GetNumber()))}, nil
 }
@@ -172,5 +184,13 @@ func (s *Server) GetIssue(ctx context.Context, req *pb.GetIssueRequest) (*pb.Get
 }
 
 func (s *Server) GetIssues(ctx context.Context, req *pb.GetIssuesRequest) (*pb.GetIssuesResponse, error) {
-	return &pb.GetIssuesResponse{Issues: s.issues}, nil
+	s.issuesMu.RLock()
+	issues := make([]*pb.GithubIssue, len(s.issues))
+	for i, issue := range s.issues {
+		if issue != nil {
+			issues[i] = proto.Clone(issue).(*pb.GithubIssue)
+		}
+	}
+	s.issuesMu.RUnlock()
+	return &pb.GetIssuesResponse{Issues: issues}, nil
 }

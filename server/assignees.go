@@ -53,15 +53,17 @@ func (s *Server) AddAssignee(ctx context.Context, req *pb.AddAssigneeRequest) (*
 	}
 
 	updated := extractAssignees(issue)
+	s.issuesMu.Lock()
 	for _, cached := range s.issues {
 		if cached.GetRepo() == req.GetRepo() && cached.GetUser() == req.GetUser() && cached.GetId() == int64(req.GetId()) {
 			if len(updated) > 0 {
-				cached.Assignees = updated
+				cached.Assignees = append([]string(nil), updated...)
 			} else {
 				cached.Assignees = appendUnique(cached.Assignees, req.GetAssignee())
 			}
 		}
 	}
+	s.issuesMu.Unlock()
 
 	return &pb.AddAssigneeResponse{}, nil
 }

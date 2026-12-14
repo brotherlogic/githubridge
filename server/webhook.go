@@ -75,6 +75,9 @@ func (s *Server) githubwebhook(w http.ResponseWriter, r *http.Request) {
 	case *github.IssuesEvent:
 		repo := *event.Repo.Name
 		action := *event.Action
+		shouldUpdateMetrics := false
+
+		s.issuesMu.Lock()
 		log.Printf("%v -> %v [%v]", repo, action, len(s.issues))
 		if action == "closed" {
 			issueCloses.Inc()
@@ -89,7 +92,7 @@ func (s *Server) githubwebhook(w http.ResponseWriter, r *http.Request) {
 
 			s.issues = nissues
 			log.Printf("CLOSE: %v", len(s.issues))
-			s.metrics()
+			shouldUpdateMetrics = true
 		} else if action == "opened" {
 			issueAdds.Inc()
 			s.issues = append(s.issues, &pb.GithubIssue{
@@ -101,7 +104,7 @@ func (s *Server) githubwebhook(w http.ResponseWriter, r *http.Request) {
 				OpenedDate: time.Now().Unix(),
 				Assignees:  extractWebhookAssignees(event.Issue),
 			})
-			s.metrics()
+			shouldUpdateMetrics = true
 		} else if action == "labeled" {
 			for _, issue := range s.issues {
 				if issue.GetRepo() == repo && issue.GetUser() == event.Repo.Owner.GetLogin() && issue.GetId() == int64(event.Issue.GetNumber()) {
@@ -113,7 +116,7 @@ func (s *Server) githubwebhook(w http.ResponseWriter, r *http.Request) {
 			for _, issue := range s.issues {
 				if issue.GetRepo() == repo && issue.GetUser() == event.Repo.Owner.GetLogin() && issue.GetId() == int64(event.Issue.GetNumber()) {
 					if len(assignees) > 0 {
-						issue.Assignees = assignees
+						issue.Assignees = append([]string(nil), assignees...)
 					} else {
 						issue.Assignees = appendUnique(issue.Assignees, event.GetAssignee().GetLogin())
 					}
@@ -130,6 +133,11 @@ func (s *Server) githubwebhook(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		s.issuesMu.Unlock()
+
+		if shouldUpdateMetrics {
+			s.metrics()
+		}
 	case *github.IssueCommentEvent:
 		user := event.GetRepo().GetOwner().GetLogin()
 		repo := event.GetRepo().GetName()
@@ -144,15 +152,20 @@ func (s *Server) githubwebhook(w http.ResponseWriter, r *http.Request) {
 		repo := event.GetRepo().GetName()
 		isid := event.GetLabel().GetID()
 
+		s.issuesMu.Lock()
 		for _, issue := range s.issues {
 			if issue.GetRepo() == repo && issue.GetUser() == user && issue.GetId() == isid {
 				issue.Labels = append(issue.Labels, event.GetLabel().GetName())
 			}
 		}
+		s.issuesMu.Unlock()
 	default:
 		log.Printf("Unable to process %v (%T)", event, event)
 		w.Write([]byte(fmt.Sprintf("Unable to handle (%T)", event)))
 	}
 
-	log.Printf(" -> %v", len(s.issues))
+	s.issuesMu.RLock()
+	issueCount := len(s.issues)
+	s.issuesMu.RUnlock()
+	log.Printf(" -> %v", issueCount)
 }
