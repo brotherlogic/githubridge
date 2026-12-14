@@ -84,7 +84,9 @@ func (s *Server) loadIssues(ctx context.Context, repo string) error {
 			if !issue.IsPullRequest() {
 				nissue := convertIssue(issue, repo)
 				log.Printf("FOUND ISSUE: %v", nissue)
+				s.issuesMu.Lock()
 				s.issues = append(s.issues, nissue)
+				s.issuesMu.Unlock()
 			}
 
 		}
@@ -105,7 +107,9 @@ func (s *Server) startup(ctx context.Context) error {
 	lpage := 1
 
 	s.repos = []string{}
+	s.issuesMu.Lock()
 	s.issues = []*pb.GithubIssue{}
+	s.issuesMu.Unlock()
 
 	// Install the webhook and health handler
 	go func() {
@@ -208,11 +212,15 @@ func (s *Server) startup(ctx context.Context) error {
 
 func (s *Server) metrics() {
 	issueMap := make(map[string]float64)
+	s.issuesMu.RLock()
 	for _, issue := range s.issues {
 		issueMap[issue.GetRepo()]++
 	}
+	issueCount := len(s.issues)
+	s.issuesMu.RUnlock()
+
 	trackedIssues.Reset()
-	log.Printf("Building issues from %v", len(s.issues))
+	log.Printf("Building issues from %v", issueCount)
 	for repo, count := range issueMap {
 		trackedIssues.With(prometheus.Labels{"repo": repo}).Set(count)
 	}
